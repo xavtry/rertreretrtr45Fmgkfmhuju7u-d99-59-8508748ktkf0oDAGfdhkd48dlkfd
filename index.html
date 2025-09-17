@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Web Clash of Clans</title>
+<style>
+body {font-family: Arial,sans-serif; background:#f0f0f0; text-align:center; position:relative;}
+#game {margin:20px auto; width:600px; background:#fff; padding:20px; border-radius:10px; box-shadow:0 0 10px #aaa; position:relative;}
+.townhall {width:100px;height:100px;border-radius:50%;line-height:100px;text-align:center;margin:20px auto;color:#fff;font-weight:bold;font-size:18px;position:relative;}
+#resources {margin:10px 0;}
+#shopIcon {width:100px;height:50px;background:gray;color:white;line-height:50px;cursor:pointer;margin:10px auto;border-radius:5px;font-weight:bold;}
+#shopModal,#trainModal {display:none;position:absolute;top:50px;left:50%;transform:translateX(-50%);width:400px;background:#eee;border:2px solid #333;padding:20px;border-radius:10px;z-index:10;}
+#shopModal button,#trainModal button,#upgradeBtn,#exportBtn,#importBtn,#attackBtn {margin:5px;padding:10px;font-size:16px;cursor:pointer;border:none;border-radius:5px;}
+button:hover {opacity:0.8;}
+.tooltip {position:relative;display:inline-block;}
+.tooltip .tooltiptext {visibility:hidden;width:220px;background:#333;color:#fff;text-align:left;padding:5px 10px;border-radius:5px;position:absolute;z-index:100;bottom:125%;left:50%;transform:translateX(-50%);opacity:0;transition:0.3s;}
+.tooltip:hover .tooltiptext {visibility:visible;opacity:1;}
+#saveArea {position:fixed;bottom:10px;left:10px;background:#ddd;padding:10px;border-radius:10px;}
+#saveArea textarea {width:250px;height:40px;margin-top:5px;}
+#battleModal {display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:100;}
+.troop {position:absolute;border-radius:50%;color:white;text-align:center;font-size:12px;line-height:30px;}
+.hpBar {position:absolute;top:-5px;left:0;height:5px;background:green;}
+</style>
+</head>
+<body>
+
+<div id="game">
+<h1>Web Clash of Clans</h1>
+<div id="resources">Gold: <span id="gold">5000</span> | Elixir: <span id="elixir">3000</span></div>
+
+<div class="townhall tooltip" id="townhall" onmouseover="showTownHallTooltip()" onmouseout="hideTownHallTooltip()">Level 1
+  <div class="tooltiptext" id="townHallTooltip">Upgrade cost: 1000 Gold, 500 Elixir</div>
+</div>
+<button id="upgradeBtn" onclick="upgradeTownHall()">Upgrade Town Hall</button>
+
+<div id="shopIcon" onclick="toggleShop()">Shop</div>
+
+<div id="shopModal">
+<h3>Shop</h3>
+<button id="buyGoldBtn" onclick="buyCollector('gold')">Buy Gold Collector (1000 Gold)</button>
+<button id="buyElixirBtn" onclick="buyCollector('elixir')">Buy Elixir Collector (1000 Gold)</button>
+<button onclick="toggleShop()">Close</button>
+</div>
+
+<h2>Training Camp</h2>
+<button onclick="toggleTrainModal()">Train Troops</button>
+<p class="tooltip">Troops: <span id="troops">0</span>
+  <div class="tooltiptext" id="troopTooltip"></div>
+</p>
+
+<div id="trainModal">
+<h3>Select Troop</h3>
+<button id="trainHog" onclick="trainTroop('Hog Rider')">Hog Rider (100 Gold, 50 Elixir)</button>
+<button id="trainBarb" onclick="trainTroop('Barbarian')">Barbarian (50 Gold, 20 Elixir)</button>
+<button id="trainGob" onclick="trainTroop('Goblin')">Goblin (50 Gold, 30 Elixir)</button>
+<button id="trainGiant" onclick="trainTroop('Giant')">Giant (200 Gold, 100 Elixir)</button>
+<button id="trainWizard" onclick="trainTroop('Wizard')">Wizard (300 Gold, 200 Elixir)</button>
+<button onclick="toggleTrainModal()">Close</button>
+</div>
+
+<button id="attackBtn" onclick="attackRandomBase()">Attack Random Base</button>
+</div>
+
+<div id="saveArea">
+<button id="exportBtn" onclick="exportSave()">Export Save</button><br>
+<textarea id="importBox" placeholder="Paste save here"></textarea><br>
+<button id="importBtn" onclick="importSave()">Import Save</button>
+</div>
+
+<div id="battleModal"></div>
+
+<script>
+let townHallLevel=1,gold=5000,elixir=3000,collectors={gold:0,elixir:0},troops=0,troopCount={'Hog Rider':0,'Barbarian':0,'Goblin':0,'Giant':0,'Wizard':0};
+let battleInProgress=false;
+
+let otherPlayers=[
+  {name:'PlayerA',townHallLevel:1,goldCollectors:2,elixirCollectors:1,troops:{'Hog Rider':1,'Barbarian':2},townHallHP:null},
+  {name:'PlayerB',townHallLevel:2,goldCollectors:3,elixirCollectors:2,troops:{'Goblin':2,'Giant':1},townHallHP:null},
+  {name:'PlayerC',townHallLevel:3,goldCollectors:4,elixirCollectors:3,troops:{'Wizard':1,'Barbarian':3},townHallHP:null},
+];
+
+// Load/Save
+function loadGame(){const saved=JSON.parse(localStorage.getItem('cocSave'));if(saved){townHallLevel=saved.townHallLevel;gold=saved.gold;elixir=saved.elixir;collectors=saved.collectors;troops=saved.troops;troopCount=saved.troopCount;}}
+function saveGame(){localStorage.setItem('cocSave',JSON.stringify({townHallLevel,gold,elixir,collectors,troops,troopCount}));}
+function exportSave(){document.getElementById('importBox').value=btoa(JSON.stringify({townHallLevel,gold,elixir,collectors,troops,troopCount}));alert("Save exported!");}
+function importSave(){try{const data=JSON.parse(atob(document.getElementById('importBox').value));townHallLevel=data.townHallLevel;gold=data.gold;elixir=data.elixir;collectors=data.collectors;troops=data.troops;troopCount=data.troopCount;updateTownHallColor();updateResources();updateTroopTooltip();updateButtonColors();saveGame();alert("Save imported!");}catch(e){alert("Invalid save code!");}}
+
+// Town Hall
+function updateTownHallColor(){
+  const th=document.getElementById('townhall');
+  const red=Math.min(255,Math.round((townHallLevel/15)*255));
+  const green=255-red;
+  th.style.backgroundColor=`rgb(${red},${green},0)`;
+  th.innerText=townHallLevel>=15?'MAX':`Level ${townHallLevel}`;
+}
+function upgradeTownHall(){
+  if(townHallLevel>=15){alert("Town Hall maxed!"); return;}
+  let gC=Math.round(1000*Math.pow(1.2,townHallLevel)/100)*100;
+  let eC=Math.round(500*Math.pow(1.2,townHallLevel)/100)*100;
+  if(gold>=gC && elixir>=eC){gold-=gC;elixir-=eC;townHallLevel++;updateTownHallColor();updateResources();saveGame();}
+  else alert("Not enough resources!");
+  updateButtonColors();
+}
+
+// Collectors
+function buyCollector(type){if(battleInProgress)return; if(gold>=1000){gold-=1000;collectors[type]++;updateResources();alert(`${type.charAt(0).toUpperCase()+type.slice(1)} Collector bought!`);saveGame();}else alert("Not enough gold!");updateButtonColors();}
+
+// Troops
+function trainTroop(type){if(battleInProgress)return; let cost={gold:0,elixir:0};switch(type){case'Hog Rider':cost={gold:100,elixir:50};break;case'Barbarian':cost={gold:50,elixir:20};break;case'Goblin':cost={gold:50,elixir:30};break;case'Giant':cost={gold:200,elixir:100};break;case'Wizard':cost={gold:300,elixir:200};break;}
+if(gold>=cost.gold&&elixir>=cost.elixir){gold-=cost.gold;elixir-=cost.elixir;troops++;troopCount[type]++;document.getElementById('troops').innerText=troops;updateResources();updateTroopTooltip();alert(`${type} trained!`);saveGame();}else alert("Not enough resources!");updateButtonColors();}
+
+// UI
+function updateResources(){document.getElementById('gold').innerText=gold;document.getElementById('elixir').innerText=elixir;}
+function updateTroopTooltip(){let t='';for(let k in troopCount){if(troopCount[k]>0)t+=`${k}: ${troopCount[k]}\n`;}document.getElementById('troopTooltip').innerText=t||"No troops trained yet";}
+function showTownHallTooltip(){let gC=Math.round(1000*Math.pow(1.2,townHallLevel)/100)*100;let eC=Math.round(500*Math.pow(1.2,townHallLevel)/100)*100;document.getElementById('townHallTooltip').innerText=`Upgrade cost: ${gC} Gold, ${eC} Elixir`;}
+function hideTownHallTooltip(){document.getElementById('townHallTooltip').innerText='';}
+function toggleShop(){document.getElementById('shopModal').style.display=document.getElementById('shopModal').style.display==='block'?'none':'block';}
+function toggleTrainModal(){document.getElementById('trainModal').style.display=document.getElementById('trainModal').style.display==='block'?'none':'block';}
+function disableTrainButtons(val){['trainHog','trainBarb','trainGob','trainGiant','trainWizard'].forEach(id=>document.getElementById(id).disabled=val);}
+
+// Auto-collect
+setInterval(()=>{gold+=collectors.gold*10;elixir+=collectors.elixir*10;updateResources();updateButtonColors();},1000);
+
+// Buttons
+function updateButtonColors(){
+  let gC=Math.round(1000*Math.pow(1.2,townHallLevel)/100)*100;
+  let eC=Math.round(500*Math.pow(1.2,townHallLevel)/100)*100;
+  document.getElementById('upgradeBtn').style.backgroundColor=(gold>=gC&&elixir>=eC)?'green':'red';
+  document.getElementById('buyGoldBtn').style.backgroundColor=(gold>=1000)?'green':'red';
+  document.getElementById('buyElixirBtn').style.backgroundColor=(gold>=1000)?'green':'red';
+  document.getElementById('trainHog').style.backgroundColor=(gold>=100&&elixir>=50)?'green':'red';
+  document.getElementById('trainBarb').style.backgroundColor=(gold>=50&&elixir>=20)?'green':'red';
+  document.getElementById('trainGob').style.backgroundColor=(gold>=50&&elixir>=30)?'green':'red';
+  document.getElementById('trainGiant').style.backgroundColor=(gold>=200&&elixir>=100)?'green':'red';
+  document.getElementById('trainWizard').style.backgroundColor=(gold>=300&&elixir>=200)?'green':'red';
+}
+
+// Battle logic
+function attackRandomBase(){
+  if(battleInProgress)return;
+  let target=otherPlayers[Math.floor(Math.random()*otherPlayers.length)];
+  startBattle(target);
+}
+
+function getMaxHP(type){switch(type){case'Hog Rider':return 100;case'Barbarian':return 50;case'Goblin':return 60;case'Giant':return 200;case'Wizard':return 150;default:return 50;}}
+function getDamage(type){switch(type){case'Hog Rider':return 20;case'Barbarian':return 10;case'Goblin':return 15;case'Giant':return 40;case'Wizard':return 50;default:return 10;}}
+
+function startBattle(defender){
+  battleInProgress=true; disableTrainButtons(true); document.getElementById('attackBtn').disabled=true;
+  const modal=document.getElementById('battleModal'); modal.style.display='block'; modal.innerHTML='';
+
+  if(!defender.townHallHP) defender.townHallHP=Math.round(2500*Math.pow(1.1,defender.townHallLevel-1));
+
+  function arrangeTroops(troopObj,startX,startY,perRow=5,spacing=40){
+    let arr=[],count=0,row=0;
+    for(let t in troopObj){for(let i=0;i<troopObj[t];i++){
+      let x=startX+(count%perRow)*spacing; let y=startY+row*spacing;
+      arr.push({type:t,hp:getMaxHP(t),maxHp:getMaxHP(t),dmg:getDamage(t),x:x,y:y,dead:false,name:t});
+      count++; if(count%perRow===0) row++;
+    }}
+    return arr;
+  }
+
+  let playerTroops=arrangeTroops(troopCount,50,50);
+  let enemyTroops=arrangeTroops(defender.troops,350,50);
+
+  function drawTroops(troopsArr,color){
+    troopsArr.forEach(t=>{
+      let div=document.createElement('div'); div.className='troop'; div.style.width='30px'; div.style.height='30px'; div.style.backgroundColor=color; div.style.left=t.x+'px'; div.style.top=t.y+'px'; div.innerText=t.name[0];
+      let hpDiv=document.createElement('div'); hpDiv.className='hpBar'; div.appendChild(hpDiv);
+      t.div=div; modal.appendChild(div);
+    });
+  }
+
+  drawTroops(playerTroops,'blue'); drawTroops(enemyTroops,'red');
+
+  let interval=setInterval(()=>{
+    function moveAndAttack(attacker,targets,dir){
+      attacker.forEach(a=>{if(a.dead)return;
+        let nearest=targets.find(t=>!t.dead); if(!nearest)return;
+        if(Math.abs(a.x-nearest.x)>1){a.x+=dir; a.div.style.left=a.x+'px';}
+        else{nearest.hp-=a.dmg; if(nearest.hp<=0){nearest.dead=true; modal.removeChild(nearest.div);}} 
+        a.div.querySelector('.hpBar').style.width=Math.max(0,Math.round(a.hp/a.maxHp*100))+'%';
+      });
+    }
+
+    moveAndAttack(playerTroops,enemyTroops,1);
+    moveAndAttack(enemyTroops,playerTroops,-1);
+
+    if(playerTroops.every(t=>t.dead) || enemyTroops.every(t=>t.dead)){clearInterval(interval); endBattle(!playerTroops.every(t=>t.dead),defender);}
+  },50);
+}
+
+function endBattle(playerWon,defender){
+  if(playerWon){alert("You won the battle!"); gold+=Math.round(1000*(1+0.1*defender.townHallLevel)); elixir+=Math.round(1000*(1+0.1*defender.townHallLevel));}
+  else{alert("You lost! Town Hall -1, lose 10% resources"); townHallLevel=Math.max(1,townHallLevel-1); gold=Math.max(0,Math.floor(gold*0.9)); elixir=Math.max(0,Math.floor(elixir*0.9)); updateTownHallColor();}
+  document.getElementById('battleModal').style.display='none'; disableTrainButtons(false); document.getElementById('attackBtn').disabled=false;
+  updateResources(); saveGame();
+}
+
+// Init
+loadGame(); updateTownHallColor(); updateResources(); updateTroopTooltip(); updateButtonColors();
+</script>
+
+</body>
+</html>
